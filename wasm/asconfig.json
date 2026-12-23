@@ -1,0 +1,8 @@
+{
+  "entries": ["./assembly/index.ts"],
+  "options": {
+    "outFile": "../public/wasm/producer.wasm",
+    "optimizeLevel": 3,
+    "shrinkLevel": 0
+  }
+}

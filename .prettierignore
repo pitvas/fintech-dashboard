@@ -1,0 +1,7 @@
+/dist
+/coverage
+/.angular
+/public/wasm
+package-lock.json
+# AssemblyScript allows syntax the TypeScript parser rejects (e.g. top-level decorators)
+/wasm/assembly/**/*.ts
