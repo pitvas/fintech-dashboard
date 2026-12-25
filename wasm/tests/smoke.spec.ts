@@ -55,6 +55,8 @@ describe('compiled Wasm module', () => {
       const quantity = batch[start + 2];
       const bid = batch[start + 3];
       const ask = batch[start + 4];
+      const bidQuantity = batch[start + 5];
+      const askQuantity = batch[start + 6];
 
       expect(instrument).toBeGreaterThanOrEqual(0);
       expect(instrument).toBeLessThan(5);
@@ -62,6 +64,8 @@ describe('compiled Wasm module', () => {
       expect(bid).toBeGreaterThan(0);
       expect(bid).toBeLessThan(ask);
       expect([bid, ask]).toContain(price);
+      expect(bidQuantity).toBeGreaterThanOrEqual(0);
+      expect(askQuantity).toBeGreaterThanOrEqual(0);
     }
   });
 

@@ -17,6 +17,11 @@ export class MarketClient implements OnDestroy {
 
   constructor() {
     this.worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => this.receive(data);
+    this.worker.onerror = ({ message }) => {
+      this.worker.terminate();
+      this.status.set('error');
+      this.error.set(message || 'the worker script could not be loaded');
+    };
   }
 
   apply(settings: Settings): void {
@@ -49,6 +54,7 @@ export class MarketClient implements OnDestroy {
         this.sendApply();
         break;
       case 'error':
+        this.worker.terminate();
         this.status.set('error');
         this.error.set(message.message);
         break;
