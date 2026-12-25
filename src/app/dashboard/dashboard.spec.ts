@@ -138,6 +138,15 @@ describe('Dashboard', () => {
     expect(values()).toEqual(['7', '250', '500']);
   });
 
+  it('does not allow Apply before the producer has started', async () => {
+    await open('/settings');
+    expect(button().disabled).toBe(true);
+
+    worker.emit(STARTED);
+    await harness.fixture.whenStable();
+    expect(button().disabled).toBe(false);
+  });
+
   it.each([
     [0, ['0', '51', '1.5', ''], ['1', '50']],
     [1, ['0', '1001', '1.5', ''], ['1', '1000']],

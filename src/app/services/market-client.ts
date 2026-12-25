@@ -15,13 +15,14 @@ export class MarketClient implements OnDestroy {
   readonly settings = signal<Settings>(DEFAULT_SETTINGS);
   readonly states = signal<InstrumentState[]>(createStates(DEFAULT_SETTINGS.instrumentCount));
 
-  private readonly connection = connectProducer(
-    (message) => this.receive(message),
-    (message) => this.fail(message),
-  );
+  private readonly connection = connectProducer({
+    receive: (message) => this.receive(message),
+    fail: (message) => this.fail(message),
+    reconnect: () => this.status.set('loading'),
+  });
 
   apply(settings: Settings): void {
-    if (this.status() === 'error') return;
+    if (this.status() === 'loading' || this.status() === 'error') return;
     this.connection.send({ type: 'apply', settings });
   }
 

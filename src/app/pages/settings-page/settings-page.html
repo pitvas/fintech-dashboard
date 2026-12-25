@@ -33,7 +33,13 @@
   </p>
 
   <div class="actions">
-    <button matButton="filled" type="submit" [disabled]="market.status() === 'error'">Apply</button>
+    <button
+      matButton="filled"
+      type="submit"
+      [disabled]="market.status() === 'loading' || market.status() === 'error'"
+    >
+      Apply
+    </button>
     <p role="status">
       @if (showApplied()) {
         Settings applied. A new run has started.

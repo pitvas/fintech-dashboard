@@ -43,9 +43,9 @@ The dev server does not watch `wasm/assembly`. After changing it, run `npm run b
 
 ## Shared producer
 
-The Wasm producer runs in a `SharedWorker`, so all tabs of the same browser show the same run. A new tab joins it with its current settings, values and running or paused state. Pause, Resume and Apply affect every tab. The run ends when the last tab is closed.
+The Wasm producer runs in a `SharedWorker`, so all tabs of the same browser show the same run. A new tab joins it with its current settings, values and running or paused state. Pause, Resume and Apply affect every tab. The run ends when the last tab is closed. If the worker disappears, for example because the tab that hosted it crashed, the remaining tabs start a new run with the default settings.
 
-Browsers without `SharedWorker` use a dedicated `Worker` instead, and each tab has its own run.
+Browsers that do not have `SharedWorker` or block it use a dedicated `Worker` instead, and each tab has its own run.
 
 ## Branches and deployment
 

@@ -15,7 +15,7 @@ export const DEFAULT_SETTINGS: Settings = {
 export type ProducerCommand =
   { type: 'pause' } | { type: 'resume' } | { type: 'apply'; settings: Settings };
 
-export type Command = ProducerCommand | { type: 'disconnect' };
+export type Command = ProducerCommand | { type: 'ping' } | { type: 'disconnect' };
 
 export interface Snapshot {
   type: 'snapshot';
@@ -31,4 +31,5 @@ export interface RunState {
   states: InstrumentState[];
 }
 
-export type WorkerMessage = Snapshot | RunState | { type: 'error'; message: string };
+export type WorkerMessage =
+  Snapshot | RunState | { type: 'pong' } | { type: 'error'; message: string };

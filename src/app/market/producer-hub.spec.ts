@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, WorkerMessage } from './messages';
 import { ProducerExports } from './producer';
-import { ProducerHub } from './producer-hub';
+import { CLIENT_TIMEOUT_MS, ProducerHub } from './producer-hub';
 
 const NEXT = { instrumentCount: 2, updatesPerBatch: 1, intervalMs: 100 };
 
@@ -89,6 +89,32 @@ describe('ProducerHub', () => {
     hub.start(wasm);
 
     expect(tab.messages.at(-1)).toMatchObject({ runId: 2, settings: NEXT });
+  });
+
+  it('answers a ping while the Wasm module is loading', () => {
+    const tab = createTab();
+    hub.connect(tab);
+    hub.handle(tab, { type: 'ping' });
+    expect(tab.messages).toEqual([{ type: 'pong' }]);
+  });
+
+  it('removes a tab that stopped pinging and takes it back when it returns', () => {
+    const silent = createTab();
+    const dedicated = createTab();
+    hub.connect(silent);
+    hub.connect(dedicated);
+    hub.start(wasm);
+    hub.handle(silent, { type: 'ping' });
+    vi.advanceTimersByTime(CLIENT_TIMEOUT_MS + 1000);
+
+    const received = silent.messages.length;
+    const others = dedicated.messages.length;
+    vi.advanceTimersByTime(1000);
+    expect(silent.messages.length).toBe(received);
+    expect(dedicated.messages.length).toBe(others + 2);
+
+    hub.handle(silent, { type: 'ping' });
+    expect(silent.messages.slice(received)).toMatchObject([{ type: 'state' }, { type: 'pong' }]);
   });
 
   it('reports a failure to every tab', () => {

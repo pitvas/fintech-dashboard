@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from '../market/messages';
 import { applyBatch, createStates } from '../market/metrics';
 import { FakeSharedWorker, FakeWorker, runState } from '../testing/fake-worker';
 import { MarketClient } from './market-client';
+import { PING_INTERVAL_MS } from './producer-connection';
 
 const NEXT = { instrumentCount: 2, updatesPerBatch: 10, intervalMs: 100 };
 
@@ -61,6 +62,11 @@ describe('MarketClient', () => {
     expect(worker.commands).toEqual([{ type: 'pause' }, { type: 'resume' }]);
   });
 
+  it('does not apply settings before the producer has started', () => {
+    client.apply(NEXT);
+    expect(worker.commands).toEqual([]);
+  });
+
   it('clears the previous run when a new one starts', () => {
     worker.emit(started());
     worker.emit({ type: 'snapshot', runId: 1, states: tradedStates(5) });
@@ -114,37 +120,111 @@ describe('MarketClient with SharedWorker support', () => {
   let port: FakeSharedWorker['port'];
 
   beforeEach(() => {
+    vi.useFakeTimers();
+    FakeWorker.instances = [];
     FakeSharedWorker.instances = [];
-    vi.stubGlobal('Worker', undefined);
+    vi.stubGlobal('Worker', FakeWorker);
     vi.stubGlobal('SharedWorker', FakeSharedWorker);
     client = TestBed.inject(MarketClient);
     port = FakeSharedWorker.instances[0].port;
+    // The fake port is a FakeWorker too, so forget it: only dedicated workers are counted.
+    FakeWorker.instances = [];
   });
 
-  const leave = (persisted: boolean) =>
-    dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+  });
+
+  const transition = (type: 'pagehide' | 'pageshow', persisted: boolean) =>
+    dispatchEvent(Object.assign(new Event(type), { persisted }));
+
+  function expectReconnected() {
+    expect(port.commands.at(-1)).toEqual({ type: 'disconnect' });
+    expect(port.closed).toBe(true);
+    expect(FakeSharedWorker.instances.length).toBe(2);
+    expect(client.status()).toBe('loading');
+
+    FakeSharedWorker.instances[1].port.emit(started());
+    expect(client.status()).toBe('running');
+  }
 
   it('talks to the shared producer through its port', () => {
     port.emit(started());
     client.pause();
 
     expect(client.status()).toBe('running');
-    expect(port.commands).toEqual([{ type: 'pause' }]);
+    expect(port.commands).toEqual([{ type: 'ping' }, { type: 'pause' }]);
   });
 
-  it('leaves the shared producer when the tab closes, but not when it is cached', () => {
-    leave(true);
-    expect(port.closed).toBe(false);
+  it.each([true, false])('leaves the shared producer with the page (cached: %s)', (persisted) => {
+    transition('pagehide', persisted);
 
-    leave(false);
-    expect(port.commands).toEqual([{ type: 'disconnect' }]);
+    expect(port.commands.at(-1)).toEqual({ type: 'disconnect' });
     expect(port.closed).toBe(true);
   });
 
-  it('reports a script that could not be loaded', () => {
+  it('joins again when the page comes back from the cache', () => {
+    transition('pageshow', false);
+    expect(FakeSharedWorker.instances.length).toBe(1);
+
+    port.emit(started());
+    transition('pagehide', true);
+    transition('pageshow', true);
+    expectReconnected();
+  });
+
+  it('joins again when the first message never comes', () => {
+    vi.advanceTimersByTime(PING_INTERVAL_MS);
+    expectReconnected();
+  });
+
+  it('keeps the port while pings are answered and joins again when they are not', () => {
+    port.emit({ type: 'pong' });
+    vi.advanceTimersByTime(PING_INTERVAL_MS);
+    port.emit({ type: 'pong' });
+    vi.advanceTimersByTime(PING_INTERVAL_MS);
+    expect(FakeSharedWorker.instances.length).toBe(1);
+
+    vi.advanceTimersByTime(PING_INTERVAL_MS);
+    expectReconnected();
+  });
+
+  it('uses a dedicated worker when the shared one cannot be loaded', () => {
     FakeSharedWorker.instances[0].onerror?.({});
-
-    expect(client.error()).toBe('the worker script could not be loaded');
     expect(port.closed).toBe(true);
+    expect(client.status()).toBe('loading');
+
+    FakeWorker.instances[0].emit(started());
+    expect(client.status()).toBe('running');
+
+    vi.advanceTimersByTime(PING_INTERVAL_MS * 3);
+    expect(FakeSharedWorker.instances.length).toBe(1);
+  });
+
+  it('uses a dedicated worker when the constructor throws', () => {
+    TestBed.resetTestingModule();
+    vi.stubGlobal(
+      'SharedWorker',
+      class {
+        constructor() {
+          throw new DOMException('blocked', 'SecurityError');
+        }
+      },
+    );
+    client = TestBed.inject(MarketClient);
+
+    FakeWorker.instances[0].emit(started());
+    expect(client.status()).toBe('running');
+  });
+
+  it('reports an error of a running shared producer and stops', () => {
+    port.emit(started());
+    port.emit({ type: 'error', message: 'RuntimeError: unreachable' });
+    vi.advanceTimersByTime(PING_INTERVAL_MS * 3);
+
+    expect(client.error()).toBe('RuntimeError: unreachable');
+    expect(port.closed).toBe(true);
+    expect(FakeSharedWorker.instances.length).toBe(1);
   });
 });
