@@ -1,0 +1,17 @@
+<aside class="sidebar">
+  <p class="product">Realtime Fintech Dashboard</p>
+  <nav aria-label="Main">
+    <a routerLink="/market" routerLinkActive="active" ariaCurrentWhenActive="page">Market</a>
+    <a routerLink="/settings" routerLinkActive="active" ariaCurrentWhenActive="page">Settings</a>
+  </nav>
+</aside>
+
+<main>
+  @if (market.status() === 'error') {
+    <div class="error" role="alert">
+      <strong>The data producer failed.</strong>
+      <p>Reload the page to try again. Details: {{ market.error() }}</p>
+    </div>
+  }
+  <router-outlet />
+</main>
