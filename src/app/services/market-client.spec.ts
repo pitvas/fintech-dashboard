@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
+import { DEFAULT_SETTINGS } from '../market/messages';
 import { applyBatch, createStates } from '../market/metrics';
-import { FakeWorker } from '../testing/fake-worker';
+import { FakeSharedWorker, FakeWorker, runState } from '../testing/fake-worker';
 import { MarketClient } from './market-client';
-import { DEFAULT_SETTINGS, SettingsStore } from './settings-store';
 
 const NEXT = { instrumentCount: 2, updatesPerBatch: 10, intervalMs: 100 };
 
@@ -12,76 +12,76 @@ function tradedStates(instrumentCount: number) {
   return states;
 }
 
+const started = (runId = 1) =>
+  runState({ runId, status: 'running', settings: DEFAULT_SETTINGS, states: createStates(5) });
+
+afterEach(() => vi.unstubAllGlobals());
+
 describe('MarketClient', () => {
   let client: MarketClient;
-  let store: SettingsStore;
   let worker: FakeWorker;
 
   beforeEach(() => {
     FakeWorker.instances = [];
     vi.stubGlobal('Worker', FakeWorker);
     client = TestBed.inject(MarketClient);
-    store = TestBed.inject(SettingsStore);
     worker = FakeWorker.instances[0];
   });
 
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('starts with the default settings when the worker is ready', () => {
+  it('is loading with the default settings until the worker reports a run', () => {
     expect(client.status()).toBe('loading');
+    expect(client.settings()).toEqual(DEFAULT_SETTINGS);
+    expect(client.states()).toEqual(createStates(5));
 
-    worker.emit({ type: 'ready' });
-
+    worker.emit(started());
     expect(client.status()).toBe('running');
-    expect(worker.commands).toEqual([{ type: 'apply', runId: 0, settings: DEFAULT_SETTINGS }]);
-    expect(store.settings()).toEqual(DEFAULT_SETTINGS);
   });
 
-  it('keeps values and totals through pause and resume', () => {
-    worker.emit({ type: 'ready' });
-    const states = tradedStates(5);
-    worker.emit({ type: 'snapshot', runId: 0, states });
+  it('shows a run that another tab has already started and paused', () => {
+    const states = tradedStates(2);
+    worker.emit(runState({ runId: 7, status: 'paused', settings: NEXT, states }));
 
-    client.pause();
     expect(client.status()).toBe('paused');
-    client.resume();
-
-    expect(client.status()).toBe('running');
+    expect(client.settings()).toEqual(NEXT);
     expect(client.states()).toBe(states);
-    expect(worker.commands.map(({ type }) => type)).toEqual(['apply', 'pause', 'resume']);
   });
 
-  it('clears the previous run and starts generation when settings are applied while paused', () => {
-    worker.emit({ type: 'ready' });
-    worker.emit({ type: 'snapshot', runId: 0, states: tradedStates(5) });
+  it('sends pause and resume only when they make sense', () => {
     client.pause();
+    client.resume();
+    expect(worker.commands).toEqual([]);
 
-    store.apply(NEXT);
+    worker.emit(started());
+    client.resume();
+    client.pause();
+    expect(worker.commands).toEqual([{ type: 'pause' }]);
 
+    worker.emit({ ...started(), status: 'paused' });
+    client.resume();
+    expect(worker.commands).toEqual([{ type: 'pause' }, { type: 'resume' }]);
+  });
+
+  it('clears the previous run when a new one starts', () => {
+    worker.emit(started());
+    worker.emit({ type: 'snapshot', runId: 1, states: tradedStates(5) });
+
+    client.apply(NEXT);
+    expect(worker.commands).toEqual([{ type: 'apply', settings: NEXT }]);
+
+    worker.emit(runState({ runId: 2, status: 'running', settings: NEXT, states: createStates(2) }));
     expect(client.states()).toEqual(createStates(2));
-    expect(client.status()).toBe('running');
-    expect(worker.commands.at(-1)).toEqual({ type: 'apply', runId: 1, settings: NEXT });
-    expect(store.settings()).toEqual(NEXT);
+    expect(client.settings()).toEqual(NEXT);
   });
 
   it('rejects a snapshot from the previous run', () => {
-    worker.emit({ type: 'ready' });
-    store.apply(NEXT);
+    worker.emit(started(2));
 
-    worker.emit({ type: 'snapshot', runId: 0, states: tradedStates(5) });
-    expect(client.states()).toEqual(createStates(2));
+    worker.emit({ type: 'snapshot', runId: 1, states: tradedStates(5) });
+    expect(client.states()).toEqual(createStates(5));
 
-    const current = tradedStates(2);
-    worker.emit({ type: 'snapshot', runId: 1, states: current });
+    const current = tradedStates(5);
+    worker.emit({ type: 'snapshot', runId: 2, states: current });
     expect(client.states()).toBe(current);
-  });
-
-  it('uses settings applied before the worker was ready', () => {
-    store.apply(NEXT);
-    expect(worker.commands).toEqual([]);
-
-    worker.emit({ type: 'ready' });
-    expect(worker.commands).toEqual([{ type: 'apply', runId: 1, settings: NEXT }]);
   });
 
   it.each([
@@ -106,5 +106,45 @@ describe('MarketClient', () => {
   it('terminates the worker when it is destroyed', () => {
     TestBed.resetTestingModule();
     expect(worker.terminated).toBe(true);
+  });
+});
+
+describe('MarketClient with SharedWorker support', () => {
+  let client: MarketClient;
+  let port: FakeSharedWorker['port'];
+
+  beforeEach(() => {
+    FakeSharedWorker.instances = [];
+    vi.stubGlobal('Worker', undefined);
+    vi.stubGlobal('SharedWorker', FakeSharedWorker);
+    client = TestBed.inject(MarketClient);
+    port = FakeSharedWorker.instances[0].port;
+  });
+
+  const leave = (persisted: boolean) =>
+    dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+
+  it('talks to the shared producer through its port', () => {
+    port.emit(started());
+    client.pause();
+
+    expect(client.status()).toBe('running');
+    expect(port.commands).toEqual([{ type: 'pause' }]);
+  });
+
+  it('leaves the shared producer when the tab closes, but not when it is cached', () => {
+    leave(true);
+    expect(port.closed).toBe(false);
+
+    leave(false);
+    expect(port.commands).toEqual([{ type: 'disconnect' }]);
+    expect(port.closed).toBe(true);
+  });
+
+  it('reports a script that could not be loaded', () => {
+    FakeSharedWorker.instances[0].onerror?.({});
+
+    expect(client.error()).toBe('the worker script could not be loaded');
+    expect(port.closed).toBe(true);
   });
 });

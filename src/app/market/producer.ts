@@ -1,4 +1,4 @@
-import { Command, Settings, Snapshot } from './messages';
+import { DEFAULT_SETTINGS, ProducerCommand, RunState, Settings, Snapshot } from './messages';
 import { applyBatch, createStates, InstrumentState } from './metrics';
 
 export interface ProducerExports {
@@ -9,41 +9,52 @@ export interface ProducerExports {
 }
 
 export class Producer {
-  private settings!: Settings;
+  private settings = DEFAULT_SETTINGS;
   private states: InstrumentState[] = [];
+  private status: RunState['status'] = 'paused';
   private runId = 0;
   private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(
     private readonly wasm: ProducerExports,
-    private readonly publish: (snapshot: Snapshot) => void,
+    private readonly publish: (message: Snapshot | RunState) => void,
   ) {}
 
-  handle(command: Command): void {
+  handle(command: ProducerCommand): void {
     switch (command.type) {
       case 'pause':
+        if (this.status === 'paused') return;
         clearInterval(this.timer);
+        this.status = 'paused';
         break;
       case 'resume':
-        this.resume();
+        if (this.status === 'running') return;
+        this.run();
         break;
       case 'apply':
-        this.apply(command.runId, command.settings);
+        this.apply(command.settings);
         break;
     }
+    this.publish(this.current());
   }
 
-  private apply(runId: number, settings: Settings): void {
-    this.runId = runId;
+  current(): RunState {
+    const { runId, status, settings, states } = this;
+    return { type: 'state', runId, status, settings, states };
+  }
+
+  private apply(settings: Settings): void {
+    this.runId++;
     this.settings = settings;
     this.wasm.init(10000, settings.instrumentCount, Date.now());
     this.states = createStates(settings.instrumentCount);
-    this.resume();
+    this.run();
   }
 
-  private resume(): void {
+  private run(): void {
     clearInterval(this.timer);
     this.timer = setInterval(() => this.tick(), this.settings.intervalMs);
+    this.status = 'running';
   }
 
   private tick(): void {

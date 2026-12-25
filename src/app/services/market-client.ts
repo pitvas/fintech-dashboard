@@ -1,76 +1,62 @@
 import { OnDestroy, Service, signal } from '@angular/core';
-import { Command, Settings, WorkerMessage } from '../market/messages';
+import { DEFAULT_SETTINGS, RunState, Settings, WorkerMessage } from '../market/messages';
 import { createStates, InstrumentState } from '../market/metrics';
+import { connectProducer } from './producer-connection';
 
-export type Status = 'loading' | 'running' | 'paused' | 'error';
+export type Status = 'loading' | RunState['status'] | 'error';
 
+/** Mirrors the run that lives in the worker. Other tabs can change it too. */
 @Service()
 export class MarketClient implements OnDestroy {
   private runId = 0;
-  private settings: Settings = { instrumentCount: 5, updatesPerBatch: 100, intervalMs: 500 };
 
   readonly status = signal<Status>('loading');
   readonly error = signal('');
-  readonly states = signal<InstrumentState[]>(createStates(this.settings.instrumentCount));
+  readonly settings = signal<Settings>(DEFAULT_SETTINGS);
+  readonly states = signal<InstrumentState[]>(createStates(DEFAULT_SETTINGS.instrumentCount));
 
-  private readonly worker = new Worker(new URL('../market/market.worker.ts', import.meta.url));
-
-  constructor() {
-    this.worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => this.receive(data);
-    this.worker.onerror = ({ message }) => {
-      this.worker.terminate();
-      this.status.set('error');
-      this.error.set(message || 'the worker script could not be loaded');
-    };
-  }
+  private readonly connection = connectProducer(
+    (message) => this.receive(message),
+    (message) => this.fail(message),
+  );
 
   apply(settings: Settings): void {
-    this.runId++;
-    this.settings = settings;
-    this.states.set(createStates(settings.instrumentCount));
-    this.sendApply();
+    if (this.status() === 'error') return;
+    this.connection.send({ type: 'apply', settings });
   }
 
   pause(): void {
-    if (this.status() !== 'running') return;
-    this.status.set('paused');
-    this.send({ type: 'pause' });
+    if (this.status() === 'running') this.connection.send({ type: 'pause' });
   }
 
   resume(): void {
-    if (this.status() !== 'paused') return;
-    this.status.set('running');
-    this.send({ type: 'resume' });
+    if (this.status() === 'paused') this.connection.send({ type: 'resume' });
   }
 
   ngOnDestroy(): void {
-    this.worker.terminate();
+    this.connection.close();
   }
 
   private receive(message: WorkerMessage): void {
     switch (message.type) {
-      case 'ready':
-        this.status.set('running');
-        this.sendApply();
-        break;
-      case 'error':
-        this.worker.terminate();
-        this.status.set('error');
-        this.error.set(message.message);
+      case 'state':
+        this.runId = message.runId;
+        this.status.set(message.status);
+        this.settings.set(message.settings);
+        this.states.set(message.states);
         break;
       case 'snapshot':
         if (message.runId === this.runId) this.states.set(message.states);
         break;
+      case 'error':
+        this.fail(message.message);
+        break;
     }
   }
 
-  private sendApply(): void {
-    if (this.status() === 'loading' || this.status() === 'error') return;
-    this.status.set('running');
-    this.send({ type: 'apply', runId: this.runId, settings: this.settings });
-  }
-
-  private send(command: Command): void {
-    this.worker.postMessage(command);
+  private fail(message: string): void {
+    this.connection.close();
+    this.status.set('error');
+    this.error.set(message);
   }
 }

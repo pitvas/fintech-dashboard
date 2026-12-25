@@ -41,6 +41,12 @@ The dev server does not watch `wasm/assembly`. After changing it, run `npm run b
 - `wasm/assembly/` – AssemblyScript source of the Wasm library
 - `wasm/tests/` – tests that run against the compiled module
 
+## Shared producer
+
+The Wasm producer runs in a `SharedWorker`, so all tabs of the same browser show the same run. A new tab joins it with its current settings, values and running or paused state. Pause, Resume and Apply affect every tab. The run ends when the last tab is closed.
+
+Browsers without `SharedWorker` use a dedicated `Worker` instead, and each tab has its own run.
+
 ## Branches and deployment
 
 Work happens in branches created from `dev`. They are merged into `dev` through a pull request, and `dev` is merged into `main` the same way.

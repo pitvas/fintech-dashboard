@@ -6,8 +6,16 @@ export interface Settings {
   intervalMs: number;
 }
 
-export type Command =
-  { type: 'pause' } | { type: 'resume' } | { type: 'apply'; runId: number; settings: Settings };
+export const DEFAULT_SETTINGS: Settings = {
+  instrumentCount: 5,
+  updatesPerBatch: 100,
+  intervalMs: 500,
+};
+
+export type ProducerCommand =
+  { type: 'pause' } | { type: 'resume' } | { type: 'apply'; settings: Settings };
+
+export type Command = ProducerCommand | { type: 'disconnect' };
 
 export interface Snapshot {
   type: 'snapshot';
@@ -15,4 +23,12 @@ export interface Snapshot {
   states: InstrumentState[];
 }
 
-export type WorkerMessage = Snapshot | { type: 'ready' } | { type: 'error'; message: string };
+export interface RunState {
+  type: 'state';
+  runId: number;
+  status: 'running' | 'paused';
+  settings: Settings;
+  states: InstrumentState[];
+}
+
+export type WorkerMessage = Snapshot | RunState | { type: 'error'; message: string };

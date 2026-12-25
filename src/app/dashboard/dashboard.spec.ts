@@ -3,7 +3,15 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../app.routes';
 import { applyBatch, createStates } from '../market/metrics';
-import { FakeWorker } from '../testing/fake-worker';
+import { DEFAULT_SETTINGS } from '../market/messages';
+import { FakeWorker, runState } from '../testing/fake-worker';
+
+const STARTED = runState({
+  runId: 1,
+  status: 'running',
+  settings: DEFAULT_SETTINGS,
+  states: createStates(5),
+});
 
 describe('Dashboard', () => {
   let harness: RouterTestingHarness;
@@ -58,8 +66,8 @@ describe('Dashboard', () => {
       states,
       new Int32Array([0, 10000, 10, 10000, 10003, 1, 1, 0, 10200, 30, 10196, 10200, 600, 400]),
     );
-    worker.emit({ type: 'ready' });
-    worker.emit({ type: 'snapshot', runId: 0, states });
+    worker.emit(STARTED);
+    worker.emit({ type: 'snapshot', runId: 1, states });
     await harness.fixture.whenStable();
 
     expect(cells(1)).toEqual(['ALFA', '$102.00', '$0.04', '40', '$101.50', '+0.20']);
@@ -67,10 +75,11 @@ describe('Dashboard', () => {
   });
 
   it('keeps one producer and its paused state when navigating', async () => {
-    worker.emit({ type: 'ready' });
+    worker.emit(STARTED);
     await harness.fixture.whenStable();
     expect(button().textContent.trim()).toBe('Pause');
     await submit();
+    worker.emit({ ...STARTED, status: 'paused' });
 
     await open('/settings');
     await open('/market');
@@ -78,7 +87,7 @@ describe('Dashboard', () => {
     expect(button().textContent.trim()).toBe('Resume');
     expect(page.querySelector('[role=status]')?.textContent).toContain('Paused');
     expect(FakeWorker.instances.length).toBe(1);
-    expect(worker.commands.map(({ type }) => type)).toEqual(['apply', 'pause']);
+    expect(worker.commands.map(({ type }) => type)).toEqual(['pause']);
   });
 
   it('shows why the producer could not start', async () => {
@@ -89,7 +98,7 @@ describe('Dashboard', () => {
   });
 
   it('applies settings only on Apply and remembers them after navigation', async () => {
-    worker.emit({ type: 'ready' });
+    worker.emit(STARTED);
     await open('/settings');
     expect(Array.from(page.querySelectorAll('input'), ({ value }) => value)).toEqual([
       '5',
@@ -98,14 +107,12 @@ describe('Dashboard', () => {
     ]);
 
     await enter(0, '3');
-    expect(worker.commands.length).toBe(1);
+    expect(worker.commands).toEqual([]);
 
     await submit();
-    expect(worker.commands.at(-1)).toEqual({
-      type: 'apply',
-      runId: 1,
-      settings: { instrumentCount: 3, updatesPerBatch: 100, intervalMs: 500 },
-    });
+    const settings = { instrumentCount: 3, updatesPerBatch: 100, intervalMs: 500 };
+    expect(worker.commands).toEqual([{ type: 'apply', settings }]);
+    worker.emit(runState({ runId: 2, status: 'running', settings, states: createStates(3) }));
 
     await open('/market');
     expect(page.querySelectorAll('tbody tr').length).toBe(3);
@@ -113,26 +120,44 @@ describe('Dashboard', () => {
     expect(page.querySelector('input')?.value).toBe('3');
   });
 
+  it('shows settings applied in another tab, but keeps a draft that is being edited', async () => {
+    const values = () => Array.from(page.querySelectorAll('input'), ({ value }) => value);
+    const applyElsewhere = async (instrumentCount: number) => {
+      const settings = { ...DEFAULT_SETTINGS, instrumentCount };
+      worker.emit({ ...STARTED, settings, states: createStates(instrumentCount) });
+      await harness.fixture.whenStable();
+    };
+    worker.emit(STARTED);
+    await open('/settings');
+
+    await applyElsewhere(7);
+    expect(values()).toEqual(['7', '100', '500']);
+
+    await enter(1, '250');
+    await applyElsewhere(9);
+    expect(values()).toEqual(['7', '250', '500']);
+  });
+
   it.each([
     [0, ['0', '51', '1.5', ''], ['1', '50']],
     [1, ['0', '1001', '1.5', ''], ['1', '1000']],
     [2, ['49', '2001', '50.5', ''], ['50', '2000']],
   ])('validates setting %i', async (index, invalid, valid) => {
-    worker.emit({ type: 'ready' });
+    worker.emit(STARTED);
     await open('/settings');
 
     for (const value of invalid) {
       await enter(index, value);
       await submit();
       expect(page.querySelector('mat-error')?.textContent, value).toContain('Enter a whole number');
-      expect(worker.commands.length, value).toBe(1);
+      expect(worker.commands.length, value).toBe(0);
     }
 
     for (const [i, value] of valid.entries()) {
       await enter(index, value);
       await submit();
       expect(page.querySelector('mat-error'), value).toBeNull();
-      expect(worker.commands.length, value).toBe(2 + i);
+      expect(worker.commands.length, value).toBe(1 + i);
     }
   });
 });
