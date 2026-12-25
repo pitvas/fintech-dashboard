@@ -1,0 +1,61 @@
+<header>
+  <div>
+    <h1>Live market</h1>
+    <p class="intro">Volume and VWAP count every trade since the current run started.</p>
+  </div>
+  <div class="producer">
+    <p class="status" role="status" [class]="market.status()">Producer: {{ statusLabel() }}</p>
+    @if (market.status() === 'paused') {
+      <button matButton="filled" type="button" (click)="market.resume()">Resume</button>
+    } @else {
+      <button
+        matButton="filled"
+        type="button"
+        [disabled]="market.status() !== 'running'"
+        (click)="market.pause()"
+      >
+        Pause
+      </button>
+    }
+  </div>
+</header>
+
+<div class="scroll" role="region" aria-label="Instrument metrics" tabindex="0">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Instrument</th>
+        <th scope="col">Last traded price</th>
+        <th scope="col">Bid–ask spread</th>
+        <th scope="col">Trading volume</th>
+        <th scope="col"><abbr title="Volume-weighted average price">VWAP</abbr></th>
+        <th scope="col" class="imbalance">
+          Order-book imbalance
+          <span class="scale" aria-hidden="true"><span>−1 asks</span><span>bids +1</span></span>
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.symbol) {
+        <tr>
+          <th scope="row">{{ row.symbol }}</th>
+          <td>{{ row.lastPrice }}</td>
+          <td>{{ row.spread }}</td>
+          <td>{{ row.volume }}</td>
+          <td>{{ row.vwap }}</td>
+          <td class="imbalance">
+            <span class="value">{{ row.imbalance }}</span>
+            <span class="track" aria-hidden="true">
+              <span
+                class="bar"
+                [class.asks]="row.moreAsks"
+                [style.left.%]="row.barLeft"
+                [style.width.%]="row.barWidth"
+              ></span>
+            </span>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

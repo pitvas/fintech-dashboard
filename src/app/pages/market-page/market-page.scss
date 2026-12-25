@@ -1,0 +1,145 @@
+$bids: #0b7a6b;
+$asks: #b5482a;
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px 32px;
+  margin-bottom: 32px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.intro {
+  margin: 8px 0 0;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.producer {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+
+  // Both labels fit, so the button keeps its size when it switches.
+  button {
+    min-width: 104px;
+  }
+}
+
+.status {
+  margin: 0;
+  font-weight: 500;
+
+  &::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background: var(--mat-sys-outline);
+  }
+
+  &.running::before {
+    background: $bids;
+  }
+
+  &.error::before {
+    background: var(--mat-sys-error);
+  }
+}
+
+.scroll {
+  overflow-x: auto;
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 4px;
+  }
+}
+
+// Fixed columns and equal-width digits stop the table from shifting on updates.
+table {
+  width: 100%;
+  min-width: 860px;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  text-align: right;
+}
+
+th:first-child {
+  position: sticky;
+  left: 0;
+  width: 96px;
+  padding-left: 0;
+  background: var(--mat-sys-surface);
+  text-align: left;
+}
+
+thead th {
+  color: var(--mat-sys-on-surface-variant);
+  font-size: 13px;
+  font-weight: 500;
+  vertical-align: bottom;
+}
+
+tbody th {
+  font-weight: 500;
+}
+
+abbr {
+  text-decoration: none;
+}
+
+.imbalance {
+  width: 240px;
+  padding-right: 0;
+}
+
+.scale {
+  display: flex;
+  justify-content: space-between;
+  width: 160px;
+  margin: 4px 0 0 auto;
+  font-weight: 400;
+}
+
+.value {
+  margin-right: 16px;
+}
+
+.track {
+  position: relative;
+  display: inline-block;
+  width: 160px;
+  height: 12px;
+  background: linear-gradient(var(--mat-sys-outline), var(--mat-sys-outline)) center / 1px 100%
+    no-repeat var(--mat-sys-surface-container-high);
+  vertical-align: middle;
+}
+
+.bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: $bids;
+
+  &.asks {
+    background: $asks;
+  }
+}

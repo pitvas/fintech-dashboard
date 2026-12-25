@@ -1,0 +1,43 @@
+<h1>Producer settings</h1>
+<p class="intro">
+  Applying starts a new run and clears the current prices and totals. If the producer is paused, it
+  starts again.
+</p>
+
+<form novalidate (submit)="apply($event)">
+  <mat-form-field appearance="outline">
+    <mat-label>Instrument count</mat-label>
+    <input matInput type="number" [formField]="settingsForm.instrumentCount" />
+    <mat-hint>Fictional instruments to generate data for, 1 to 50</mat-hint>
+    <mat-error>{{ settingsForm.instrumentCount().errors()[0]?.message }}</mat-error>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline">
+    <mat-label>Updates per batch</mat-label>
+    <input matInput type="number" [formField]="settingsForm.updatesPerBatch" />
+    <mat-hint>Total across all instruments, 1 to 1,000</mat-hint>
+    <mat-error>{{ settingsForm.updatesPerBatch().errors()[0]?.message }}</mat-error>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline">
+    <mat-label>Batch interval, ms</mat-label>
+    <input matInput type="number" [formField]="settingsForm.intervalMs" />
+    <mat-hint>Time between batches, 50 to 2,000</mat-hint>
+    <mat-error>{{ settingsForm.intervalMs().errors()[0]?.message }}</mat-error>
+  </mat-form-field>
+
+  <p class="rate">
+    @if (settingsForm().valid()) {
+      Nominal rate: {{ updatesPerSecond() }} updates per second across all instruments
+    }
+  </p>
+
+  <div class="actions">
+    <button matButton="filled" type="submit" [disabled]="market.status() === 'error'">Apply</button>
+    <p role="status">
+      @if (showApplied()) {
+        Settings applied. A new run has started.
+      }
+    </p>
+  </div>
+</form>
